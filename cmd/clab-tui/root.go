@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/tianyuxue/clab-tui/internal/capability"
 	"github.com/tianyuxue/clab-tui/internal/config"
+	"github.com/tianyuxue/clab-tui/internal/control"
 	"github.com/tianyuxue/clab-tui/internal/engine"
 	clabengine "github.com/tianyuxue/clab-tui/internal/engine/containerlab"
 	"github.com/tianyuxue/clab-tui/internal/labfile"
@@ -19,8 +20,9 @@ import (
 
 // runOptions carries the resolved startup configuration.
 type runOptions struct {
-	labDir     string
-	initialLab *engine.Lab
+	labDir        string
+	initialLab    *engine.Lab
+	controlSocket string
 }
 
 // resolveRunOptions derives the lab directory and optional initial lab from the
@@ -122,6 +124,15 @@ func runTUI(opts runOptions) error {
 	}
 
 	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	var controlServer *control.Server
+	if opts.controlSocket != "" {
+		controlServer, err = control.Listen(opts.controlSocket, tui.ControlHandler(p))
+		if err != nil {
+			return err
+		}
+		model.SetControlEmitter(controlServer.Emit)
+		defer controlServer.Close()
+	}
 	if _, err := p.Run(); err != nil {
 		return err
 	}
@@ -133,6 +144,7 @@ func newRootCmd() *cobra.Command {
 	var dir string
 	var file string
 	var sudoFlag bool
+	var controlSocket string
 	cmd := &cobra.Command{
 		Use:           "clab-tui",
 		Short:         "terminal UI for containerlab",
@@ -147,11 +159,13 @@ func newRootCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			opts.controlSocket = controlSocket
 			return runTUI(opts)
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "directory to scan for .clab.yml files (default: current dir)")
 	cmd.Flags().StringVar(&file, "file", "", "open a single .clab.yml topology file directly")
 	cmd.Flags().BoolVar(&sudoFlag, "sudo", false, "re-run as root via sudo")
+	cmd.Flags().StringVar(&controlSocket, "control-socket", "", "listen on a Unix control socket for demo commands")
 	return cmd
 }

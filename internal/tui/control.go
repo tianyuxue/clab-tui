@@ -1,0 +1,86 @@
+package tui
+
+import (
+	"fmt"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/tianyuxue/clab-tui/internal/control"
+	"github.com/tianyuxue/clab-tui/internal/tui/tabs"
+)
+
+type controlRequestMsg struct {
+	request control.Request
+	reply   chan control.Response
+}
+
+func ControlHandler(program *tea.Program) control.Handler {
+	return func(req control.Request) control.Response {
+		reply := make(chan control.Response, 1)
+		program.Send(controlRequestMsg{request: req, reply: reply})
+		return <-reply
+	}
+}
+
+func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
+	ok := func() control.Response {
+		return control.Response{Version: control.Version, ID: req.ID, OK: true}
+	}
+	fail := func(code, message string) control.Response {
+		return control.Response{
+			Version: control.Version,
+			ID:      req.ID,
+			Error:   &control.Error{Code: code, Message: message},
+		}
+	}
+
+	switch req.Command {
+	case "select":
+		if !m.devTree.SelectResource(req.Node, req.Interface) {
+			return fail("not_found", fmt.Sprintf("resource %s/%s not found", req.Node, req.Interface)), nil
+		}
+		m.emitControl(control.Event{Version: control.Version, Event: "selection.changed", ID: req.ID, Node: req.Node, Interface: req.Interface})
+		return ok(), m.refreshDetail(m.detailNodeName())
+	case "open":
+		switch req.Target {
+		case "node-actions", "interface-actions":
+		default:
+			return fail("invalid_target", "unsupported open target"), nil
+		}
+		_, cmd := m.forwardKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
+		m.emitControl(control.Event{Version: control.Version, Event: "menu.opened", ID: req.ID, Target: req.Target})
+		return ok(), cmd
+	case "choose":
+		item, found := m.actionMenu.ItemByID(req.Action)
+		if !found {
+			return fail("not_found", "action is not available in the current menu"), nil
+		}
+		m.actionMenu.SelectID(item.ID)
+		_, cmd := m.Update(tabs.ActionSelectedMsg{Item: item})
+		m.emitControl(control.Event{Version: control.Version, Event: "action.chosen", ID: req.ID, Target: item.ID})
+		return ok(), cmd
+	case "tab":
+		if req.Tab < 1 || req.Tab > 4 {
+			return fail("invalid_tab", "tab must be between 1 and 4"), nil
+		}
+		m.activeTab = tab(req.Tab - 1)
+		m.emitControl(control.Event{Version: control.Version, Event: "tab.changed", ID: req.ID, Target: fmt.Sprint(req.Tab)})
+		return ok(), m.maybeLoadTopology()
+	case "input":
+		if m.activeTab != tabSessions || !m.sessionModel.HasSessions() {
+			return fail("session_unavailable", "no active session"), nil
+		}
+		var cmd tea.Cmd
+		for _, r := range req.Text {
+			m.sessionModel, cmd = m.sessionModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		}
+		return ok(), cmd
+	default:
+		return fail("unknown_command", "unsupported control command"), nil
+	}
+}
+
+func (m *Model) emitControl(event control.Event) {
+	if m.controlEmit != nil {
+		_ = m.controlEmit(event)
+	}
+}

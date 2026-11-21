@@ -590,6 +590,30 @@ func (d *DevTree) SelectedResource() (ResourceSelection, bool) {
 	return row.selection, true
 }
 
+// SelectResource selects a node or one of its interfaces by stable names.
+// It is used by semantic demo control and does not change the normal keyboard
+// navigation state beyond moving the cursor to the requested row.
+func (d *DevTree) SelectResource(nodeName, interfaceName string) bool {
+	if interfaceName != "" {
+		d.showInterfaces = true
+	}
+	for i, row := range d.visibleRows() {
+		s := row.selection
+		if s.Node != nodeName {
+			continue
+		}
+		if interfaceName == "" && s.Kind == ResourceNode {
+			d.selectRow(i)
+			return true
+		}
+		if interfaceName != "" && s.Kind == ResourceInterface && s.Interface == interfaceName {
+			d.selectRow(i)
+			return true
+		}
+	}
+	return false
+}
+
 func (d *DevTree) setNodeCursor(index int) {
 	d.cursor = index
 	rows := d.visibleRows()

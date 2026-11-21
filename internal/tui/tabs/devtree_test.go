@@ -28,6 +28,22 @@ func TestDevTreeBuildsRoleGroups(t *testing.T) {
 	}
 }
 
+func TestDevTreeSelectResourceByName(t *testing.T) {
+	d := NewDevTree()
+	d.SetTopology(&engine.Lab{Nodes: []engine.Node{{
+		Name:       "sw1",
+		Group:      "switch",
+		Interfaces: []engine.Interface{{Name: "eth3"}},
+	}}})
+	if !d.SelectResource("sw1", "eth3") {
+		t.Fatal("expected interface selection")
+	}
+	got, ok := d.SelectedResource()
+	if !ok || got.Kind != ResourceInterface || got.Node != "sw1" || got.Interface != "eth3" {
+		t.Fatalf("selection = %#v, ok=%v", got, ok)
+	}
+}
+
 func TestDevTreeGroupsNodesByRole(t *testing.T) {
 	d := NewDevTree()
 	d.SetTopology(&engine.Lab{
