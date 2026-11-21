@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 type Handler func(Request) Response
@@ -18,9 +19,10 @@ type Server struct {
 	ln      net.Listener
 	handler Handler
 
-	mu   sync.Mutex
-	conn net.Conn
-	out  *Writer
+	mu      sync.Mutex
+	conn    net.Conn
+	out     *Writer
+	pending []Event
 
 	closeOnce sync.Once
 	closeErr  error
@@ -74,6 +76,13 @@ func (s *Server) acceptLoop() {
 		s.out = &Writer{w: conn}
 		s.mu.Unlock()
 		_ = s.out.Write(Event{Version: Version, Event: "hello"})
+		s.mu.Lock()
+		pending := append([]Event(nil), s.pending...)
+		s.pending = nil
+		s.mu.Unlock()
+		for _, event := range pending {
+			_ = s.out.Write(event)
+		}
 		s.handle(conn)
 		s.mu.Lock()
 		if s.conn == conn {
@@ -92,6 +101,14 @@ func (s *Server) handle(conn net.Conn) {
 		if err := dec.Decode(&req); err != nil {
 			return
 		}
+		if req.Version != Version {
+			_ = s.writeResponse(Response{
+				Version: Version,
+				ID:      req.ID,
+				Error:   &Error{Code: "protocol_version", Message: "unsupported control protocol version"},
+			})
+			continue
+		}
 		var response Response
 		if s.handler == nil {
 			response = Response{
@@ -104,23 +121,51 @@ func (s *Server) handle(conn net.Conn) {
 			response.Version = Version
 			response.ID = req.ID
 		}
-		s.mu.Lock()
-		out := s.out
-		s.mu.Unlock()
-		if out == nil || out.Write(response) != nil {
+		if s.writeResponse(response) != nil {
 			return
 		}
 	}
 }
 
+func (s *Server) writeResponse(response Response) error {
+	s.mu.Lock()
+	out := s.out
+	conn := s.conn
+	s.mu.Unlock()
+	if out == nil || conn == nil {
+		return errors.New("control client is not connected")
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+	err := out.Write(response)
+	_ = conn.SetWriteDeadline(time.Time{})
+	return err
+}
+
 func (s *Server) Emit(event Event) error {
 	s.mu.Lock()
 	out := s.out
-	s.mu.Unlock()
 	if out == nil {
+		if event.Event == "topology.ready" {
+			s.pending = append(s.pending, event)
+		}
+		s.mu.Unlock()
 		return errors.New("control client is not connected")
 	}
-	return out.Write(event)
+	conn := s.conn
+	s.mu.Unlock()
+	_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+	err := out.Write(event)
+	_ = conn.SetWriteDeadline(time.Time{})
+	if err != nil {
+		s.mu.Lock()
+		if s.conn == conn {
+			_ = conn.Close()
+			s.conn = nil
+			s.out = nil
+		}
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func (s *Server) Close() error {

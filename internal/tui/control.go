@@ -34,6 +34,8 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 	}
 
 	switch req.Command {
+	case "hello":
+		return ok(), nil
 	case "quit":
 		return ok(), tea.Quit
 	case "select":
@@ -43,8 +45,19 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 		m.emitControl(control.Event{Version: control.Version, Event: "selection.changed", ID: req.ID, Node: req.Node, Interface: req.Interface})
 		return ok(), m.refreshDetail(m.detailNodeName())
 	case "open":
+		selection, selected := m.devTree.SelectedResource()
+		if !selected {
+			return fail("not_selected", "no topology resource is selected"), nil
+		}
 		switch req.Target {
-		case "node-actions", "interface-actions":
+		case "node-actions":
+			if selection.Kind != tabs.ResourceNode {
+				return fail("invalid_target", "node-actions requires a selected node"), nil
+			}
+		case "interface-actions":
+			if selection.Kind != tabs.ResourceInterface {
+				return fail("invalid_target", "interface-actions requires a selected interface"), nil
+			}
 		default:
 			return fail("invalid_target", "unsupported open target"), nil
 		}
