@@ -34,6 +34,8 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 	}
 
 	switch req.Command {
+	case "quit":
+		return ok(), tea.Quit
 	case "select":
 		if !m.devTree.SelectResource(req.Node, req.Interface) {
 			return fail("not_found", fmt.Sprintf("resource %s/%s not found", req.Node, req.Interface)), nil
