@@ -37,6 +37,7 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 	case "hello":
 		return ok(), nil
 	case "quit":
+		m.CloseSessions()
 		return ok(), tea.Quit
 	case "select":
 		if !m.devTree.SelectResource(req.Node, req.Interface) {
@@ -88,15 +89,29 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 		m.activeTab = tab(req.Tab - 1)
 		m.emitControl(control.Event{Version: control.Version, Event: "tab.changed", ID: req.ID, Target: fmt.Sprint(req.Tab)})
 		return ok(), m.maybeLoadTopology()
+	case "session":
+		if !m.sessionModel.Focus(req.Node) {
+			return fail("not_found", fmt.Sprintf("session for %s not found", req.Node)), nil
+		}
+		m.activeTab = tabSessions
+		m.emitControl(control.Event{Version: control.Version, Event: "session.selected", ID: req.ID, Node: req.Node})
+		return ok(), nil
+	case "screen":
+		return control.Response{
+			Version: control.Version,
+			ID:      req.ID,
+			OK:      true,
+			Text:    m.sessionModel.ScreenText(),
+		}, nil
 	case "input":
-		if m.activeTab != tabSessions || !m.sessionModel.HasSessions() {
+		if !m.sessionModel.HasSessions() {
 			return fail("session_unavailable", "no active session"), nil
 		}
-		var cmd tea.Cmd
-		for _, r := range req.Text {
-			m.sessionModel, cmd = m.sessionModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		if !m.sessionModel.SendActive([]byte(req.Text)) {
+			return fail("session_unavailable", "session stdin is not writable"), nil
 		}
-		return ok(), cmd
+		m.emitControl(control.Event{Version: control.Version, Event: "session.input", ID: req.ID, Text: req.Text})
+		return ok(), nil
 	default:
 		return fail("unknown_command", "unsupported control command"), nil
 	}

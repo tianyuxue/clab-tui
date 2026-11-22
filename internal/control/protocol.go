@@ -32,6 +32,7 @@ type Response struct {
 	ID      string `json:"id"`
 	OK      bool   `json:"ok"`
 	Error   *Error `json:"error,omitempty"`
+	Text    string `json:"text,omitempty"`
 }
 
 type Event struct {
@@ -42,6 +43,7 @@ type Event struct {
 	Interface string `json:"interface,omitempty"`
 	Target    string `json:"target,omitempty"`
 	Message   string `json:"message,omitempty"`
+	Text      string `json:"text,omitempty"`
 }
 
 func WriteJSONL(w io.Writer, value any) error {

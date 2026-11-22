@@ -49,3 +49,14 @@ func TestEventHasVersion(t *testing.T) {
 		t.Fatalf("event JSON = %s", data)
 	}
 }
+
+func TestResponseCarriesScreenText(t *testing.T) {
+	var got Response
+	data := []byte(`{"version":1,"id":"1","ok":true,"text":"2 packets transmitted"}` + "\n")
+	if err := ReadJSONL(bytes.NewReader(data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "2 packets transmitted" {
+		t.Fatalf("text = %q", got.Text)
+	}
+}

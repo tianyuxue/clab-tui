@@ -212,6 +212,16 @@ func (m *Model) SetControlEmitter(emit func(control.Event) error) {
 	m.controlEmit = emit
 }
 
+// CloseSessions closes every live node session. Demo control calls it before
+// quitting so no docker exec child outlives the TUI.
+func (m *Model) CloseSessions() {
+	for _, s := range m.sessionModel.Sessions() {
+		if s.Handle != nil && s.Handle.Close != nil {
+			_ = s.Handle.Close()
+		}
+	}
+}
+
 // requireCap shows an English toast and returns its command when req is
 // unmet, or nil when the requirement is satisfied.
 func (m *Model) requireCap(req capability.Requirement) tea.Cmd {
@@ -371,6 +381,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.graph != nil {
 				m.graph.stop()
 			}
+			m.CloseSessions()
 			return m, tea.Quit
 		case msg.String() == "/":
 			if m.activeTab == tabTopology {
