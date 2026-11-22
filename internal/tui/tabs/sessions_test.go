@@ -321,3 +321,33 @@ func TestSessionModelBarShowsPoolLabels(t *testing.T) {
 		t.Fatalf("expected red label letter in bar, got:\n%s", v)
 	}
 }
+
+func TestSessionModelFocusByNameAndSendActive(t *testing.T) {
+	sm := NewSessionModel()
+	sm.SetSize(80, 24)
+	in1 := &sessionStdin{Buffer: &bytes.Buffer{}}
+	in2 := &sessionStdin{Buffer: &bytes.Buffer{}}
+	sm.AddSession(&engine.SessionHandle{ID: "1", NodeName: "h1", Stdin: in1})
+	sm.AddSession(&engine.SessionHandle{ID: "2", NodeName: "sw1", Stdin: in2})
+
+	if !sm.Focus("h1") {
+		t.Fatal("expected to focus h1")
+	}
+	if !sm.SendActive([]byte("ping -c 2 10.0.10.2\n")) {
+		t.Fatal("expected send to succeed")
+	}
+	if got := in1.String(); got != "ping -c 2 10.0.10.2\n" {
+		t.Fatalf("h1 stdin = %q", got)
+	}
+	if sm.Focus("missing") {
+		t.Fatal("expected focus miss")
+	}
+}
+
+func TestSessionModelScreenText(t *testing.T) {
+	sm, h, _ := newSession(t, "s1")
+	sm.Feed(h.ID, []byte("2 packets transmitted, 0 received\r\n"))
+	if got := sm.ScreenText(); !strings.Contains(got, "2 packets transmitted") {
+		t.Fatalf("screen = %q", got)
+	}
+}
