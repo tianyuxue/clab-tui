@@ -73,6 +73,14 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 		_, cmd := m.Update(tabs.ActionSelectedMsg{Item: item})
 		m.emitControl(control.Event{Version: control.Version, Event: "action.chosen", ID: req.ID, Target: item.ID})
 		return ok(), cmd
+	case "close":
+		if !m.actionMenu.Visible() && !m.whichKey.Visible() {
+			return fail("not_open", "no menu or overlay is open"), nil
+		}
+		m.actionMenu.Hide()
+		m.whichKey.Hide()
+		m.emitControl(control.Event{Version: control.Version, Event: "menu.closed", ID: req.ID})
+		return ok(), nil
 	case "tab":
 		if req.Tab < 1 || req.Tab > 4 {
 			return fail("invalid_tab", "tab must be between 1 and 4"), nil

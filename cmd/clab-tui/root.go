@@ -102,7 +102,9 @@ func runTUI(opts runOptions) error {
 	if err != nil {
 		return fmt.Errorf("scanning %s: %w", opts.labDir, err)
 	}
-	fmt.Fprintf(os.Stderr, "clab-tui: found %d lab files in %s\n", len(labs), opts.labDir)
+	if opts.controlSocket == "" {
+		fmt.Fprintf(os.Stderr, "clab-tui: found %d lab files in %s\n", len(labs), opts.labDir)
+	}
 
 	binPath := ""
 	if cfg != nil {

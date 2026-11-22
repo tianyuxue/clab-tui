@@ -135,6 +135,7 @@ type Model struct {
 	pendingFilter      bool
 	graph              graphLauncher
 	controlEmit        func(control.Event) error
+	readyTopoLab       string
 
 	topologyGen     int
 	pendingReload   bool
@@ -677,7 +678,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.devTree.ClearInterfaceIPs()
 		}
 		m.devTree.SetTopology(msg.lab)
-		m.emitControl(control.Event{Version: control.Version, Event: "topology.ready", Target: msg.lab.Name})
+		if m.readyTopoLab != msg.lab.Name {
+			m.readyTopoLab = msg.lab.Name
+			m.emitControl(control.Event{Version: control.Version, Event: "topology.ready", Target: msg.lab.Name})
+		}
 		cmds := []tea.Cmd{m.refreshDetail(m.detailNodeName())}
 		if msg.reload {
 			if cmd := m.startFullIPRefresh(msg.lab); cmd != nil {
