@@ -351,3 +351,17 @@ func TestSessionModelScreenText(t *testing.T) {
 		t.Fatalf("screen = %q", got)
 	}
 }
+
+func TestSessionModelClearScreen(t *testing.T) {
+	sm, h, _ := newSession(t, "s1")
+	sm.Feed(h.ID, []byte("stale output\r\n"))
+	if !strings.Contains(sm.ScreenText(), "stale output") {
+		t.Fatal("expected stale output on screen")
+	}
+	if !sm.ClearScreen() {
+		t.Fatal("expected clear to succeed")
+	}
+	if strings.Contains(sm.ScreenText(), "stale output") {
+		t.Fatal("expected screen to be empty after clear")
+	}
+}

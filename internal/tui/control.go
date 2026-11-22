@@ -96,7 +96,15 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 		m.activeTab = tabSessions
 		m.emitControl(control.Event{Version: control.Version, Event: "session.selected", ID: req.ID, Node: req.Node})
 		return ok(), nil
+	case "clear_screen":
+		if !m.sessionModel.ClearScreen() {
+			return fail("session_unavailable", "no active session"), nil
+		}
+		return ok(), nil
 	case "screen":
+		if !m.sessionModel.HasSessions() {
+			return fail("not_found", "no active session"), nil
+		}
 		return control.Response{
 			Version: control.Version,
 			ID:      req.ID,
