@@ -50,3 +50,16 @@ func TestControlQuitClosesSessions(t *testing.T) {
 		t.Fatal("quit did not close sessions")
 	}
 }
+
+func TestControlCaptureAndTraceValidation(t *testing.T) {
+	m := newControlModel()
+	if resp, _ := m.handleControl(control.Request{Version: 1, ID: "1", Command: "capture", Action: "start"}); resp.Error == nil {
+		t.Fatal("expected capture start without target to fail")
+	}
+	if resp, _ := m.handleControl(control.Request{Version: 1, ID: "2", Command: "capture", Action: "pause"}); resp.Error == nil {
+		t.Fatal("expected pause without pane to fail")
+	}
+	if resp, _ := m.handleControl(control.Request{Version: 1, ID: "3", Command: "trace", Action: "nope"}); resp.Error == nil {
+		t.Fatal("expected invalid trace action to fail")
+	}
+}

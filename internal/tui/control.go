@@ -96,6 +96,53 @@ func (m *Model) handleControl(req control.Request) (control.Response, tea.Cmd) {
 		m.activeTab = tabSessions
 		m.emitControl(control.Event{Version: control.Version, Event: "session.selected", ID: req.ID, Node: req.Node})
 		return ok(), nil
+	case "capture":
+		switch req.Action {
+		case "start":
+			if req.Node == "" || req.Interface == "" {
+				return fail("invalid_target", "capture start requires node and interface"), nil
+			}
+			if m.capturePane.Visible() {
+				m.stopCapture()
+			}
+			cmd := m.startCapture(m.curTopoLab, req.Node, req.Interface, req.Text)
+			m.emitControl(control.Event{Version: control.Version, Event: "capture.started", ID: req.ID, Node: req.Node, Interface: req.Interface})
+			return ok(), cmd
+		case "pause":
+			if !m.capturePane.Visible() {
+				return fail("not_open", "capture pane is not open"), nil
+			}
+			m.capturePane.TogglePaused()
+			return ok(), nil
+		case "close":
+			if !m.capturePane.Visible() {
+				return fail("not_open", "capture pane is not open"), nil
+			}
+			m.stopCapture()
+			m.emitControl(control.Event{Version: control.Version, Event: "capture.closed", ID: req.ID})
+			return ok(), nil
+		default:
+			return fail("invalid_action", "capture action must be start, pause or close"), nil
+		}
+	case "trace":
+		switch req.Action {
+		case "start":
+			if m.curTopoLab == "" {
+				return fail("unavailable", "no topology is loaded"), nil
+			}
+			if m.tracing {
+				m.stopTrace()
+			}
+			cmd := m.startTrace(req.Text)
+			m.emitControl(control.Event{Version: control.Version, Event: "trace.started", ID: req.ID, Target: req.Text})
+			return ok(), cmd
+		case "stop":
+			m.stopTrace()
+			m.emitControl(control.Event{Version: control.Version, Event: "trace.stopped", ID: req.ID})
+			return ok(), nil
+		default:
+			return fail("invalid_action", "trace action must be start or stop"), nil
+		}
 	case "clear_screen":
 		if !m.sessionModel.ClearScreen() {
 			return fail("session_unavailable", "no active session"), nil
