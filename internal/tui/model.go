@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/tianyuxue/clab-tui/internal/capability"
+	"github.com/tianyuxue/clab-tui/internal/control"
 	"github.com/tianyuxue/clab-tui/internal/engine"
 	"github.com/tianyuxue/clab-tui/internal/tui/components"
 	"github.com/tianyuxue/clab-tui/internal/tui/popup"
@@ -133,6 +134,8 @@ type Model struct {
 	tracing            bool
 	pendingFilter      bool
 	graph              graphLauncher
+	controlEmit        func(control.Event) error
+	readyTopoLab       string
 
 	topologyGen     int
 	pendingReload   bool
@@ -201,6 +204,24 @@ func WithAutoRefresh(enabled bool) Option {
 	return func(m *Model) { m.ipAutoRefresh = enabled }
 }
 
+func WithControlEmitter(emit func(control.Event) error) Option {
+	return func(m *Model) { m.controlEmit = emit }
+}
+
+func (m *Model) SetControlEmitter(emit func(control.Event) error) {
+	m.controlEmit = emit
+}
+
+// CloseSessions closes every live node session. Demo control calls it before
+// quitting so no docker exec child outlives the TUI.
+func (m *Model) CloseSessions() {
+	for _, s := range m.sessionModel.Sessions() {
+		if s.Handle != nil && s.Handle.Close != nil {
+			_ = s.Handle.Close()
+		}
+	}
+}
+
 // requireCap shows an English toast and returns its command when req is
 // unmet, or nil when the requirement is satisfied.
 func (m *Model) requireCap(req capability.Requirement) tea.Cmd {
@@ -220,6 +241,10 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case controlRequestMsg:
+		response, cmd := m.handleControl(msg.request)
+		msg.reply <- response
+		return m, cmd
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -356,6 +381,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.graph != nil {
 				m.graph.stop()
 			}
+			m.CloseSessions()
 			return m, tea.Quit
 		case msg.String() == "/":
 			if m.activeTab == tabTopology {
@@ -663,6 +689,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.devTree.ClearInterfaceIPs()
 		}
 		m.devTree.SetTopology(msg.lab)
+		if m.readyTopoLab != msg.lab.Name {
+			m.readyTopoLab = msg.lab.Name
+			m.emitControl(control.Event{Version: control.Version, Event: "topology.ready", Target: msg.lab.Name})
+		}
 		cmds := []tea.Cmd{m.refreshDetail(m.detailNodeName())}
 		if msg.reload {
 			if cmd := m.startFullIPRefresh(msg.lab); cmd != nil {

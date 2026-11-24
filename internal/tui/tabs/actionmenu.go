@@ -57,6 +57,25 @@ func (m *ActionMenu) Selected() *ActionItem {
 	return &it
 }
 
+func (m *ActionMenu) ItemByID(id string) (ActionItem, bool) {
+	for _, item := range m.sl.items {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return ActionItem{}, false
+}
+
+func (m *ActionMenu) SelectID(id string) bool {
+	for i, item := range m.sl.pageItems() {
+		if item.ID == id {
+			m.sl.cursor = i
+			return true
+		}
+	}
+	return false
+}
+
 func (m *ActionMenu) Update(msg tea.Msg) (*ActionMenu, tea.Cmd) {
 	return m, m.sl.Update(msg)
 }

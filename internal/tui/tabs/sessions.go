@@ -437,3 +437,64 @@ func sgrColor(fg bool, c vt10x.Color) string {
 	}
 	return fmt.Sprintf("%s;%d", prefix, n)
 }
+
+// Focus switches to the live session whose node name matches name. It returns
+// false when no session belongs to that node, so callers never create state
+// implicitly.
+func (m *SessionModel) Focus(name string) bool {
+	for i, s := range m.sessions {
+		if s.Handle.NodeName == name || s.Handle.DisplayName() == name {
+			m.active = i
+			m.mode = SessionInsert
+			return true
+		}
+	}
+	return false
+}
+
+// SendActive writes raw bytes to the active session's stdin. It is the
+// semantic input path used by demo control, independent of the TUI mode.
+func (m *SessionModel) SendActive(data []byte) bool {
+	a := m.Active()
+	if a == nil || a.Handle.Stdin == nil {
+		return false
+	}
+	_, err := a.Handle.Stdin.Write(data)
+	return err == nil
+}
+
+// ScreenText returns the visible text of the active session, one line per
+// terminal row with trailing blanks trimmed. Demo control uses it to wait for
+// command results instead of sleeping for a fixed time.
+func (m *SessionModel) ScreenText() string {
+	a := m.Active()
+	if a == nil || a.term == nil {
+		return ""
+	}
+	cols, rows := a.term.Size()
+	var sb strings.Builder
+	for y := 0; y < rows; y++ {
+		var line strings.Builder
+		for x := 0; x < cols; x++ {
+			ch := a.term.Cell(x, y).Char
+			if ch == 0 {
+				ch = ' '
+			}
+			line.WriteRune(ch)
+		}
+		sb.WriteString(strings.TrimRight(line.String(), " "))
+		sb.WriteString("\n")
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+// ClearScreen wipes the active terminal buffer without sending anything to the
+// shell, so demo steps can wait on fresh output without stale matches.
+func (m *SessionModel) ClearScreen() bool {
+	a := m.Active()
+	if a == nil || a.term == nil {
+		return false
+	}
+	_, _ = a.term.Write([]byte("\x1b[2J\x1b[H"))
+	return true
+}
