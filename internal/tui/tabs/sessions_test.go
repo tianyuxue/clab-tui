@@ -353,7 +353,7 @@ func TestSessionModelScreenText(t *testing.T) {
 }
 
 func TestSessionModelClearScreen(t *testing.T) {
-	sm, h, _ := newSession(t, "s1")
+	sm, h, stdin := newSession(t, "s1")
 	sm.Feed(h.ID, []byte("stale output\r\n"))
 	if !strings.Contains(sm.ScreenText(), "stale output") {
 		t.Fatal("expected stale output on screen")
@@ -363,5 +363,8 @@ func TestSessionModelClearScreen(t *testing.T) {
 	}
 	if strings.Contains(sm.ScreenText(), "stale output") {
 		t.Fatal("expected screen to be empty after clear")
+	}
+	if !bytes.Equal(stdin.Bytes(), []byte{0x0c}) {
+		t.Fatalf("expected Ctrl+L to redraw prompt, got %q", stdin.Bytes())
 	}
 }

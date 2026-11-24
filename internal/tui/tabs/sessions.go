@@ -488,13 +488,17 @@ func (m *SessionModel) ScreenText() string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// ClearScreen wipes the active terminal buffer without sending anything to the
-// shell, so demo steps can wait on fresh output without stale matches.
+// ClearScreen wipes the active terminal buffer and asks the shell to redraw
+// its prompt, so demo steps can wait on fresh output without stale matches and
+// typed commands keep their prompt.
 func (m *SessionModel) ClearScreen() bool {
 	a := m.Active()
 	if a == nil || a.term == nil {
 		return false
 	}
 	_, _ = a.term.Write([]byte("\x1b[2J\x1b[H"))
+	if a.Handle != nil && a.Handle.Stdin != nil {
+		_, _ = a.Handle.Stdin.Write([]byte{0x0c})
+	}
 	return true
 }
