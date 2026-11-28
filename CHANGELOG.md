@@ -8,7 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before the public launch are not published; see the
 [GitHub Releases](https://github.com/tianyuxue/clab-tui/releases) page for published versions.
 
-## [Unreleased]
+## [0.4.0] - 2026-11-28
+
+### Added
+
+- `--control-socket` exposes a Unix-socket JSONL control protocol for demo
+  automation, with semantic commands for topology selection, action menus,
+  tabs, sessions, capture, trace, screen text, and quit.
+- The control protocol emits UI events such as selection changes, menu actions,
+  tab changes, capture/trace state, and session input so an external driver can
+  follow along.
+- Session control can focus a session, send input, read the visible screen, and
+  clear the terminal.
 
 ### Fixed
 
@@ -17,6 +28,10 @@ Releases before the public launch are not published; see the
   includes the rebuilt VLAN header, so plain libpcap expressions previously
   matched nothing on tagged frames; explicit VLAN filters such as `vlan 10` and
   `vlan and icmp` keep their original semantics.
+- Clearing a session redraws the shell prompt instead of leaving the terminal
+  without one.
+- Control-socket startup is quieter, emits `topology.ready` once, and handles
+  disconnects and stale sockets more robustly.
 
 ## [0.3.0] - 2026-11-19
 
