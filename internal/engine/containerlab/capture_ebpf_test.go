@@ -361,6 +361,128 @@ func TestDecodePktEventRejectsWrongSize(t *testing.T) {
 	}
 }
 
+// TestCaptureFilterMatchesICMPOnVLANTrunkFrame verifies that a filter which
+// does not mention VLANs still matches traffic on a tagged trunk. The capture
+// payload is wire-format and includes the rebuilt 802.1Q header, so libpcap's
+// plain "icmp" expression (ethertype 0x0800) would otherwise drop every frame.
+func TestCaptureFilterMatchesICMPOnVLANTrunkFrame(t *testing.T) {
+	packet := serializeVLANICMPFrame(t, 10)
+	filter, err := compileCaptureFilter("icmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !captureFilterMatches(filter, packet, len(packet)) {
+		t.Fatal("expected icmp filter to match a VLAN-tagged ICMP frame")
+	}
+}
+
+// TestCaptureFilterMatchesARPOnVLANTrunkFrame covers the other common preset:
+// ARP is ethertype 0x0806 and is equally invisible behind an 802.1Q header.
+func TestCaptureFilterMatchesARPOnVLANTrunkFrame(t *testing.T) {
+	packet := serializeVLANARPFrame(t, 10)
+	filter, err := compileCaptureFilter("arp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !captureFilterMatches(filter, packet, len(packet)) {
+		t.Fatal("expected arp filter to match a VLAN-tagged ARP frame")
+	}
+}
+
+// TestCaptureFilterExplicitVLANRejectsUntaggedFrame keeps the explicit VLAN
+// semantics: "vlan and icmp" must not match an untagged ICMP frame.
+func TestCaptureFilterExplicitVLANRejectsUntaggedFrame(t *testing.T) {
+	packet := serializeVLANICMPFrame(t, 0)
+	filter, err := compileCaptureFilter("vlan and icmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if captureFilterMatches(filter, packet, len(packet)) {
+		t.Fatal("expected vlan and icmp to reject an untagged ICMP frame")
+	}
+}
+
+// TestCaptureFilterNegatedVLANRejectsTaggedFrame ensures expressions that
+// explicitly inspect the VLAN header are not made VLAN-transparent.
+func TestCaptureFilterNegatedVLANRejectsTaggedFrame(t *testing.T) {
+	packet := serializeVLANICMPFrame(t, 10)
+	filter, err := compileCaptureFilter("not vlan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if captureFilterMatches(filter, packet, len(packet)) {
+		t.Fatal("expected not vlan to reject a tagged frame")
+	}
+}
+
+// serializeVLANICMPFrame builds an Ethernet/IPv4/ICMP frame with an optional
+// 802.1Q tag (vlanID 0 means untagged).
+func serializeVLANICMPFrame(t *testing.T, vlanID uint16) []byte {
+	t.Helper()
+	eth := &layers.Ethernet{
+		SrcMAC:       []byte{0, 1, 2, 3, 4, 5},
+		DstMAC:       []byte{6, 7, 8, 9, 10, 11},
+		EthernetType: layers.EthernetTypeIPv4,
+	}
+	ip := &layers.IPv4{
+		Version: 4, IHL: 5, TTL: 64,
+		SrcIP: []byte{10, 0, 0, 1}, DstIP: []byte{10, 0, 0, 2},
+		Protocol: layers.IPProtocolICMPv4,
+	}
+	icmp := &layers.ICMPv4{
+		TypeCode: layers.CreateICMPv4TypeCode(layers.ICMPv4TypeEchoRequest, 0),
+		Id:       1, Seq: 1,
+	}
+	buf := gopacket.NewSerializeBuffer()
+	if vlanID == 0 {
+		if err := gopacket.SerializeLayers(buf, gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}, eth, ip, icmp); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	eth.EthernetType = layers.EthernetTypeDot1Q
+	vlan := &layers.Dot1Q{VLANIdentifier: vlanID, Type: layers.EthernetTypeIPv4}
+	if err := gopacket.SerializeLayers(buf, gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}, eth, vlan, ip, icmp); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// serializeVLANARPFrame builds an Ethernet/ARP frame with an optional 802.1Q
+// tag (vlanID 0 means untagged).
+func serializeVLANARPFrame(t *testing.T, vlanID uint16) []byte {
+	t.Helper()
+	eth := &layers.Ethernet{
+		SrcMAC:       []byte{0, 1, 2, 3, 4, 5},
+		DstMAC:       []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		EthernetType: layers.EthernetTypeARP,
+	}
+	arp := &layers.ARP{
+		AddrType:          layers.LinkTypeEthernet,
+		Protocol:          layers.EthernetTypeIPv4,
+		HwAddressSize:     6,
+		ProtAddressSize:   4,
+		Operation:         layers.ARPRequest,
+		SourceHwAddress:   []byte{0, 1, 2, 3, 4, 5},
+		SourceProtAddress: []byte{10, 0, 0, 1},
+		DstHwAddress:      []byte{0, 0, 0, 0, 0, 0},
+		DstProtAddress:    []byte{10, 0, 0, 2},
+	}
+	buf := gopacket.NewSerializeBuffer()
+	if vlanID == 0 {
+		if err := gopacket.SerializeLayers(buf, gopacket.SerializeOptions{FixLengths: true}, eth, arp); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	eth.EthernetType = layers.EthernetTypeDot1Q
+	vlan := &layers.Dot1Q{VLANIdentifier: vlanID, Type: layers.EthernetTypeARP}
+	if err := gopacket.SerializeLayers(buf, gopacket.SerializeOptions{FixLengths: true}, eth, vlan, arp); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
 // TestGroupContainerIfaces verifies container-interface grouping keeps
 // containers separate even when container-netns ifindexes collide (both
 // containers' eth0/mgmt are ifindex 2), and that target filters apply.

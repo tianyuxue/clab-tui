@@ -633,16 +633,38 @@ const captureFilterSnapLen = 132
 
 // compileCaptureFilter compiles a complete tcpdump/libpcap expression for an
 // Ethernet frame. Empty input intentionally means "match everything".
+//
+// The captured payload is wire-format and includes the 802.1Q header rebuilt
+// from skb metadata. Classic libpcap expressions such as "icmp" or "arp" only
+// inspect the outer ethertype (0x0800/0x0806) and would silently drop every
+// frame on a tagged trunk. Unless the expression already inspects the VLAN
+// header, also try it one tag deep so presets keep working on trunks. Explicit
+// VLAN filters (including "not vlan") keep their wire-format meaning.
 func compileCaptureFilter(expression string) (*pcap.BPF, error) {
-	expression = strings.TrimSpace(expression)
-	if expression == "" {
+	original := strings.TrimSpace(expression)
+	if original == "" {
 		return nil, nil
+	}
+	expression = original
+	if !filterInspectsVLAN(expression) {
+		expression = fmt.Sprintf("(%s) or (vlan and (%s))", expression, expression)
 	}
 	filter, err := pcap.NewBPF(layers.LinkTypeEthernet, captureFilterSnapLen, expression)
 	if err != nil {
-		return nil, fmt.Errorf("invalid capture filter %q: %w", expression, err)
+		return nil, fmt.Errorf("invalid capture filter %q: %w", original, err)
 	}
 	return filter, nil
+}
+
+// filterInspectsVLAN reports whether the libpcap expression explicitly looks
+// at 802.1Q/802.1ad headers, either through the "vlan" keyword or a TPID.
+// Those expressions must be evaluated against the wire-format frame; all
+// others are made VLAN-transparent by compileCaptureFilter.
+func filterInspectsVLAN(expression string) bool {
+	lower := strings.ToLower(expression)
+	return strings.Contains(lower, "vlan") ||
+		strings.Contains(lower, "0x8100") ||
+		strings.Contains(lower, "0x88a8")
 }
 
 // captureFilterMatches evaluates a compiled libpcap filter against the raw

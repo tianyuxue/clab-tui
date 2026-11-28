@@ -10,6 +10,14 @@ Releases before the public launch are not published; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- Capture presets such as `icmp`, `arp`, `OSPF`, and `BGP (tcp.179)` now match
+  traffic on 802.1Q-tagged trunk ports. The captured payload is wire-format and
+  includes the rebuilt VLAN header, so plain libpcap expressions previously
+  matched nothing on tagged frames; explicit VLAN filters such as `vlan 10` and
+  `vlan and icmp` keep their original semantics.
+
 ## [0.3.0] - 2026-11-19
 
 ### Added
