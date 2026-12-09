@@ -53,11 +53,12 @@ func parsePacketDetail(payload []byte, pktLen int) string {
 	if ip := p.Layer(layers.LayerTypeIPv4); ip != nil {
 		ipL := ip.(*layers.IPv4)
 		writeIPSummary(&b, p, ipL.SrcIP.String(), ipL.DstIP.String(),
-			ipL.Protocol.String(), ipL.Protocol, pktLen, int(ipL.IHL)*4, ethHeaderLen)
+			ipL.Protocol.String(), ipL.Protocol, pktLen, int(ipL.IHL)*4, ethHeaderLen,
+			int(ipL.TTL))
 	} else if ip := p.Layer(layers.LayerTypeIPv6); ip != nil {
 		ipL := ip.(*layers.IPv6)
 		writeIPSummary(&b, p, ipL.SrcIP.String(), ipL.DstIP.String(),
-			ipL.NextHeader.String(), ipL.NextHeader, pktLen, 40, ethHeaderLen)
+			ipL.NextHeader.String(), ipL.NextHeader, pktLen, 40, ethHeaderLen, -1)
 	} else if arp := p.Layer(layers.LayerTypeARP); arp != nil {
 		arpL := arp.(*layers.ARP)
 		fmt.Fprintf(&b, "ARP %s: %s > %s (%s)",
@@ -70,8 +71,12 @@ func parsePacketDetail(payload []byte, pktLen int) string {
 // writeIPSummary 追加网络层 + 传输层的 tcpdump 风格摘要。
 // networkHeaderLen is the L3 header length in bytes (IPv4 IHL or 40 for
 // IPv6's base header). ethHeaderLen includes the base Ethernet header plus any
-// 802.1Q tags. Both keep TCP payload length correct.
-func writeIPSummary(b *strings.Builder, p gopacket.Packet, srcIP, dstIP, protoName string, proto layers.IPProtocol, pktLen, networkHeaderLen, ethHeaderLen int) {
+// 802.1Q tags. Both keep TCP payload length correct. ttl is appended for IPv4
+// so the capture pane shows the hop count; pass -1 for IPv6.
+func writeIPSummary(b *strings.Builder, p gopacket.Packet, srcIP, dstIP, protoName string, proto layers.IPProtocol, pktLen, networkHeaderLen, ethHeaderLen, ttl int) {
+	if ttl >= 0 {
+		defer fmt.Fprintf(b, ", ttl %d", ttl)
+	}
 	switch proto {
 	case layers.IPProtocolTCP:
 		if tcp := p.Layer(layers.LayerTypeTCP); tcp != nil {

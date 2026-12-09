@@ -215,6 +215,9 @@ func TestParsePacketDetailDecodesEthernetTCP(t *testing.T) {
 	if !strings.Contains(detail, "10.0.0.1.179 > 10.0.0.2.179") {
 		t.Fatalf("expected ip.port direction in detail, got %q", detail)
 	}
+	if !strings.Contains(detail, "ttl 64") {
+		t.Fatalf("expected IPv4 ttl in detail, got %q", detail)
+	}
 }
 
 // TestParsePacketDetailDecodesEthernetUDP verifies the UDP branch of the
