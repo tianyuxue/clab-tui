@@ -323,6 +323,40 @@ func TestParsePacketDetailDecodesARP(t *testing.T) {
 	}
 }
 
+// TestParsePacketDetailDecodesARPReply verifies an ARP reply renders as
+// is-at. A switch answering "who-has" and a host answering the same question
+// differ only in the ARP operation field, so a wrong op label reads as the
+// opposite direction of the exchange.
+func TestParsePacketDetailDecodesARPReply(t *testing.T) {
+	eth := &layers.Ethernet{
+		SrcMAC:       []byte{0x02, 0x00, 0x00, 0x00, 0x20, 0x01},
+		DstMAC:       []byte{0x02, 0x00, 0x00, 0x00, 0xfe, 0x20},
+		EthernetType: layers.EthernetTypeARP,
+	}
+	arp := &layers.ARP{
+		AddrType: layers.LinkTypeEthernet, Protocol: layers.EthernetTypeIPv4,
+		HwAddressSize: 6, ProtAddressSize: 4,
+		Operation:         layers.ARPReply,
+		SourceHwAddress:   []byte{0x02, 0x00, 0x00, 0x00, 0x20, 0x01},
+		SourceProtAddress: []byte{10, 0, 20, 1},
+		DstHwAddress:      []byte{0x02, 0x00, 0x00, 0x00, 0xfe, 0x20},
+		DstProtAddress:    []byte{10, 0, 20, 254},
+	}
+	buf := gopacket.NewSerializeBuffer()
+	opts := gopacket.SerializeOptions{ComputeChecksums: true, FixLengths: true}
+	if err := gopacket.SerializeLayers(buf, opts, eth, arp); err != nil {
+		t.Fatal(err)
+	}
+	body := buf.Bytes()
+	detail := parsePacketDetail(body, len(body))
+	if !strings.Contains(detail, "ARP is-at") {
+		t.Fatalf("expected ARP is-at in detail, got %q", detail)
+	}
+	if !strings.Contains(detail, "10.0.20.1 > 10.0.20.254") {
+		t.Fatalf("expected reply addresses in detail, got %q", detail)
+	}
+}
+
 // TestParsePacketDetailTruncatesToPktLen verifies trailing zero padding beyond
 // the real packet length is ignored (the kernel copies a bounded snapshot).
 func TestParsePacketDetailTruncatesToPktLen(t *testing.T) {

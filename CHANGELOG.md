@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before the public launch are not published; see the
 [GitHub Releases](https://github.com/tianyuxue/clab-tui/releases) page for published versions.
 
+## [0.4.1] - 2026-12-10
+
+### Added
+
+- The packet detail line shows the IPv4 TTL, so a captured frame proves the
+  hop count without opening the hex dump.
+
+### Tests
+
+- Cover ARP reply rendering (`is-at`) next to the existing request case. A
+  reply and a request differ only in the ARP operation field, and a wrong op
+  label reads as the opposite direction of the exchange.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
