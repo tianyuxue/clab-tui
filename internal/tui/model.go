@@ -117,6 +117,7 @@ type Model struct {
 	toast              *components.Toast
 	capturePane        *tabs.CapturePane
 	captureCancel      context.CancelFunc
+	captureSeq         uint64
 	captureStop        func() error
 	captureEventCh     <-chan engine.PacketEvent
 	captureNode        string
@@ -595,14 +596,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.setNetem(msg.State)
 
 	case captureEventMsg:
-		if m.capturePane.Visible() {
+		if msg.seq == m.captureSeq && m.capturePane.Visible() {
 			m.capturePane.Append(msg.ev)
-			return m, m.pullCaptureEvent(m.captureEventCh)
+			return m, m.pullCaptureEvent(msg.seq, m.captureEventCh)
 		}
 		return m, nil
 
 	case captureStoppedMsg:
-		m.stopCapture()
+		if msg.seq == m.captureSeq {
+			m.stopCapture()
+		}
 		return m, nil
 
 	case traceEventMsg:
@@ -1250,15 +1253,17 @@ func (m *Model) startCaptureFile(labName, nodeName, iface, filter, pcapPath stri
 	m.stopCapture()
 	m.captureCancel = cancel
 	m.captureStop = stop
+	m.captureSeq++
+	seq := m.captureSeq
 	m.captureEventCh = ch
 	m.captureIface = iface
 	m.captureFilter = filter
 	m.capturePane.Show()
 	m.capturePane.Clear()
 	if warning != nil {
-		return tea.Batch(m.toast.Show(warning.Error()), m.pullCaptureEvent(ch))
+		return tea.Batch(m.toast.Show(warning.Error()), m.pullCaptureEvent(seq, ch))
 	}
-	return m.pullCaptureEvent(ch)
+	return m.pullCaptureEvent(seq, ch)
 }
 
 // stopCapture stops any active capture, cancels its context, and hides the
@@ -1277,13 +1282,13 @@ func (m *Model) stopCapture() {
 }
 
 // pullCaptureEvent pulls the next packet from the capture stream as a tea.Cmd.
-func (m *Model) pullCaptureEvent(ch <-chan engine.PacketEvent) tea.Cmd {
+func (m *Model) pullCaptureEvent(seq uint64, ch <-chan engine.PacketEvent) tea.Cmd {
 	return func() tea.Msg {
 		ev, ok := <-ch
 		if !ok {
-			return captureStoppedMsg{}
+			return captureStoppedMsg{seq: seq}
 		}
-		return captureEventMsg{ev}
+		return captureEventMsg{seq: seq, ev: ev}
 	}
 }
 

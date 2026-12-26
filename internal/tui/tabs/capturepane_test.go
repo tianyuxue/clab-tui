@@ -243,6 +243,36 @@ func TestParsePacketDetailDecodesEthernetUDP(t *testing.T) {
 	if !strings.Contains(detail, "length") {
 		t.Fatalf("expected udp length in detail, got %q", detail)
 	}
+	if !strings.Contains(detail, "ip cks ") || !strings.Contains(detail, " udp cks ") {
+		t.Fatalf("expected IPv4 and UDP checksum status in detail, got %q", detail)
+	}
+	if !strings.Contains(detail, " ok") || strings.Contains(detail, "BAD") {
+		t.Fatalf("expected valid checksums in detail, got %q", detail)
+	}
+}
+
+// TestParsePacketDetailFlagsBadChecksums verifies the capture detail surfaces
+// corrupted IPv4 and UDP checksums instead of silently showing them as valid.
+func TestParsePacketDetailFlagsBadChecksums(t *testing.T) {
+	eth := &layers.Ethernet{SrcMAC: []byte{0, 1, 2, 3, 4, 5}, DstMAC: []byte{6, 7, 8, 9, 10, 11}, EthernetType: layers.EthernetTypeIPv4}
+	ip := &layers.IPv4{Version: 4, IHL: 5, TTL: 64, SrcIP: []byte{10, 0, 0, 1}, DstIP: []byte{10, 0, 0, 2}, Protocol: layers.IPProtocolUDP}
+	udp := &layers.UDP{SrcPort: 41000, DstPort: 9070}
+	udp.SetNetworkLayerForChecksum(ip)
+	buf := gopacket.NewSerializeBuffer()
+	opts := gopacket.SerializeOptions{ComputeChecksums: true, FixLengths: true}
+	if err := gopacket.SerializeLayers(buf, opts, eth, ip, udp, gopacket.Payload([]byte("echo"))); err != nil {
+		t.Fatal(err)
+	}
+	body := append([]byte(nil), buf.Bytes()...)
+	body[14+10] ^= 0xff   // corrupt IPv4 header checksum
+	body[14+20+6] ^= 0xff // corrupt UDP checksum
+	detail := parsePacketDetail(body, len(body))
+	if !strings.Contains(detail, "ip cks ") || !strings.Contains(detail, "BAD") {
+		t.Fatalf("expected bad IPv4 checksum in detail, got %q", detail)
+	}
+	if strings.Count(detail, "BAD") < 2 {
+		t.Fatalf("expected both IPv4 and UDP checksums flagged BAD, got %q", detail)
+	}
 }
 
 func TestParsePacketDetailDecodesVLAN(t *testing.T) {

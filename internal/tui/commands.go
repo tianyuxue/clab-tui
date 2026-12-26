@@ -122,11 +122,16 @@ type traceBlinkMsg struct {
 	seq int
 }
 
-// captureEventMsg is one captured packet on the capture pane.
-type captureEventMsg struct{ ev engine.PacketEvent }
+// captureEventMsg is one captured packet on the capture pane. seq identifies
+// the capture stream so events from a stopped stream are ignored.
+type captureEventMsg struct {
+	seq uint64
+	ev  engine.PacketEvent
+}
 
-// captureStoppedMsg signals that a capture event stream closed.
-type captureStoppedMsg struct{}
+// captureStoppedMsg signals that a capture event stream closed. seq keeps a
+// late stop from a replaced stream from hiding the new capture pane.
+type captureStoppedMsg struct{ seq uint64 }
 
 // graphMsg carries the outcome of starting the graph HTTP server.
 type graphMsg struct {

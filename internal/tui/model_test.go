@@ -2140,6 +2140,34 @@ func TestCaptureFlowAppendsToPane(t *testing.T) {
 	}
 }
 
+func TestStaleCaptureStoppedDoesNotHideReplacementPane(t *testing.T) {
+	m := New(&traceEngine{}, nil, WithCapabilities(capability.Capabilities{Root: true}))
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.activeTab = tabTopology
+	m.labs = []*engine.Lab{{Name: "lab1", TopoFile: "/x/lab1.clab.yml"}}
+	m.curTopoLab = "lab1"
+	m.devTree.SetTopology(&engine.Lab{Name: "lab1", Nodes: []engine.Node{{
+		Name: "r1", Interfaces: []engine.Interface{{Name: "eth0", State: "up"}, {Name: "eth1", State: "up"}},
+	}}})
+
+	first := m.startCaptureFile("lab1", "r1", "eth0", "", "")
+	if first == nil || !m.capturePane.Visible() {
+		t.Fatal("expected first capture pane to open")
+	}
+	oldSeq := m.captureSeq
+	second := m.startCaptureFile("lab1", "r1", "eth1", "", "")
+	if second == nil || !m.capturePane.Visible() {
+		t.Fatal("expected replacement capture pane to open")
+	}
+	// The canceled stream delivers its stopped message after the replacement
+	// started; it must not hide the new pane or stop the new capture.
+	result, _ := m.Update(captureStoppedMsg{seq: oldSeq})
+	m = result.(*Model)
+	if !m.capturePane.Visible() || m.captureStop == nil {
+		t.Fatal("stale captureStoppedMsg hid the replacement capture pane")
+	}
+}
+
 func TestCaptureFlowKeepsPartialSessionAndShowsAttachWarning(t *testing.T) {
 	m := New(&partialCaptureEngine{}, nil, WithCapabilities(capability.Capabilities{Root: true}))
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})

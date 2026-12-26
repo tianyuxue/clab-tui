@@ -1,6 +1,7 @@
 package tabs
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strings"
 
@@ -52,12 +53,12 @@ func parsePacketDetail(payload []byte, pktLen int) string {
 	// 网络层
 	if ip := p.Layer(layers.LayerTypeIPv4); ip != nil {
 		ipL := ip.(*layers.IPv4)
-		writeIPSummary(&b, p, ipL.SrcIP.String(), ipL.DstIP.String(),
+		writeIPSummary(&b, p, data, ethHeaderLen, ipL, ipL.SrcIP.String(), ipL.DstIP.String(),
 			ipL.Protocol.String(), ipL.Protocol, pktLen, int(ipL.IHL)*4, ethHeaderLen,
 			int(ipL.TTL))
 	} else if ip := p.Layer(layers.LayerTypeIPv6); ip != nil {
 		ipL := ip.(*layers.IPv6)
-		writeIPSummary(&b, p, ipL.SrcIP.String(), ipL.DstIP.String(),
+		writeIPSummary(&b, p, data, ethHeaderLen, nil, ipL.SrcIP.String(), ipL.DstIP.String(),
 			ipL.NextHeader.String(), ipL.NextHeader, pktLen, 40, ethHeaderLen, -1)
 	} else if arp := p.Layer(layers.LayerTypeARP); arp != nil {
 		arpL := arp.(*layers.ARP)
@@ -71,11 +72,19 @@ func parsePacketDetail(payload []byte, pktLen int) string {
 // writeIPSummary 追加网络层 + 传输层的 tcpdump 风格摘要。
 // networkHeaderLen is the L3 header length in bytes (IPv4 IHL or 40 for
 // IPv6's base header). ethHeaderLen includes the base Ethernet header plus any
-// 802.1Q tags. Both keep TCP payload length correct. ttl is appended for IPv4
-// so the capture pane shows the hop count; pass -1 for IPv6.
-func writeIPSummary(b *strings.Builder, p gopacket.Packet, srcIP, dstIP, protoName string, proto layers.IPProtocol, pktLen, networkHeaderLen, ethHeaderLen, ttl int) {
+// 802.1Q tags. Both keep TCP payload length correct. ttl and the IPv4 header
+// checksum status are appended for IPv4 so the capture pane shows the hop
+// count and the NAT-relevant header checksum; pass ttl -1 for IPv6.
+// raw is the captured frame snapshot (ethHeaderLen is the IPv4 offset), used
+// to verify the IPv4 and UDP checksums against the bytes on the wire.
+func writeIPSummary(b *strings.Builder, p gopacket.Packet, raw []byte, l3Off int, ipv4 *layers.IPv4, srcIP, dstIP, protoName string, proto layers.IPProtocol, pktLen, networkHeaderLen, ethHeaderLen, ttl int) {
 	if ttl >= 0 {
-		defer fmt.Fprintf(b, ", ttl %d", ttl)
+		defer func() {
+			fmt.Fprintf(b, ", ttl %d", ttl)
+			if status := ipv4HeaderChecksumStatus(raw, l3Off, networkHeaderLen); status != "" {
+				fmt.Fprintf(b, ", ip cks %s", status)
+			}
+		}()
 	}
 	switch proto {
 	case layers.IPProtocolTCP:
@@ -97,6 +106,11 @@ func writeIPSummary(b *strings.Builder, p gopacket.Packet, srcIP, dstIP, protoNa
 			udpL := udp.(*layers.UDP)
 			fmt.Fprintf(b, "%s.%d > %s.%d: length %d",
 				srcIP, udpL.SrcPort, dstIP, udpL.DstPort, udpL.Length)
+			if ipv4 != nil {
+				if status := ipv4UDPChecksumStatus(raw, l3Off, networkHeaderLen, int(udpL.Length)); status != "" {
+					fmt.Fprintf(b, ", udp cks %s", status)
+				}
+			}
 			return
 		}
 	case layers.IPProtocolICMPv4:
@@ -225,4 +239,60 @@ func ip4Bytes(b []byte) string {
 		return "?"
 	}
 	return fmt.Sprintf("%d.%d.%d.%d", b[0], b[1], b[2], b[3])
+}
+
+// onesComplement16 folds the 16-bit one's-complement sum of b into sum.
+func onesComplement16(sum uint32, b []byte) uint32 {
+	for i := 0; i+1 < len(b); i += 2 {
+		sum += uint32(b[i])<<8 | uint32(b[i+1])
+	}
+	if len(b)%2 == 1 {
+		sum += uint32(b[len(b)-1]) << 8
+	}
+	for sum>>16 != 0 {
+		sum = (sum & 0xffff) + (sum >> 16)
+	}
+	return sum
+}
+
+// checksumLabel renders the stored checksum and whether verification passed.
+func checksumLabel(stored uint16, ok bool) string {
+	status := "ok"
+	if !ok {
+		status = "BAD"
+	}
+	return fmt.Sprintf("0x%04x %s", stored, status)
+}
+
+// ipv4HeaderChecksumStatus verifies the IPv4 header checksum over the captured
+// header bytes. The one's-complement sum of a valid header including its
+// checksum field is 0xffff. Returns "" when the header is truncated.
+func ipv4HeaderChecksumStatus(raw []byte, l3Off, headerLen int) string {
+	if headerLen < 20 || l3Off < 0 || l3Off+headerLen > len(raw) {
+		return ""
+	}
+	stored := binary.BigEndian.Uint16(raw[l3Off+10 : l3Off+12])
+	ok := onesComplement16(0, raw[l3Off:l3Off+headerLen]) == 0xffff
+	return checksumLabel(stored, ok)
+}
+
+// ipv4UDPChecksumStatus verifies the UDP checksum over IPv4 pseudo header +
+// UDP header + payload. The stored zero checksum means "not computed" and is
+// reported as none. Returns "" when the UDP datagram is truncated by the
+// capture snapshot or malformed.
+func ipv4UDPChecksumStatus(raw []byte, l3Off, headerLen, udpLen int) string {
+	l4Off := l3Off + headerLen
+	if headerLen < 20 || udpLen < 8 || l4Off+udpLen > len(raw) {
+		return ""
+	}
+	stored := binary.BigEndian.Uint16(raw[l4Off+6 : l4Off+8])
+	if stored == 0 {
+		return "0x0000 none"
+	}
+	var sum uint32
+	sum = onesComplement16(sum, raw[l3Off+12:l3Off+20]) // src + dst IP
+	sum += uint32(layers.IPProtocolUDP)
+	sum += uint32(udpLen)
+	sum = onesComplement16(sum, raw[l4Off:l4Off+udpLen])
+	return checksumLabel(stored, sum == 0xffff)
 }
