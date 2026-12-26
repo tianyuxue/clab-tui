@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before the public launch are not published; see the
 [GitHub Releases](https://github.com/tianyuxue/clab-tui/releases) page for published versions.
 
+## [0.4.2] - 2026-12-26
+
+### Added
+
+- Captured IPv4/UDP packet details now show the stored IPv4 header checksum
+  and UDP checksum with an `ok` / `BAD` / `none` status, so NAT rewrites can
+  be verified from the capture pane without opening the hex dump.
+
+### Fixed
+
+- Restarting a capture ignores late packet and stopped events from the
+  previous capture stream, so a stale stream close no longer hides or stops
+  the replacement capture pane.
+
+### Tests
+
+- Cover stale capture stopped messages after stream replacement, and
+  checksum rendering for valid and corrupted IPv4/UDP packets.
+
 ## [0.4.1] - 2026-12-10
 
 ### Added
